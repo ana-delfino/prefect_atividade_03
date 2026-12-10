@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!flows
+!tests
+!deploy.py
+!criar_secret.py
+!carteira.csv
+**/__pycache__

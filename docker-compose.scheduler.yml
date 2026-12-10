@@ -1,0 +1,72 @@
+# Quem orquestra (server + Postgres do Prefect) e onde fica a auditoria.
+name: calango-agro-scheduler
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: prefect
+      POSTGRES_PASSWORD: ${PREFECT_DB_PASSWORD:?defina no .env}
+      POSTGRES_DB: prefect
+    volumes:
+      - prefect_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prefect -d prefect"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Banco de negócio, separado do banco interno do Prefect: limpar o histórico
+  # de runs do Prefect não pode apagar a prova das indenizações.
+  auditoria:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: calango
+      POSTGRES_PASSWORD: ${AUDITORIA_DB_PASSWORD:?defina no .env}
+      POSTGRES_DB: calango_agro
+    ports:
+      - "5433:5432"   # os workers chegam por host.docker.internal:5433
+    volumes:
+      - auditoria_postgres:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U calango -d calango_agro"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  prefect-server:
+    image: prefecthq/prefect:3.7.6-python3.12
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:${PREFECT_DB_PASSWORD}@postgres:5432/prefect
+      PREFECT_SERVER_API_HOST: "0.0.0.0"
+      PREFECT_UI_API_URL: "http://localhost:4200/api"
+    command: prefect server start --host 0.0.0.0
+    ports:
+      - "4200:4200"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # Roda uma vez: cria o work pool e termina com Exited (0).
+  prefect-init:
+    image: prefecthq/prefect:3.7.6-python3.12
+    restart: "no"
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+    environment:
+      PREFECT_API_URL: "http://prefect-server:4200/api"
+    command: prefect work-pool create calango-agro --type process --overwrite
+
+volumes:
+  prefect_postgres:
+  auditoria_postgres:

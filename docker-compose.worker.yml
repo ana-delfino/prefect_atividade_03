@@ -1,0 +1,14 @@
+# Quem executa os flows. Sem container_name, para o --scale criar réplicas.
+name: calango-agro-workers
+
+services:
+  prefect-worker:
+    build: .
+    image: calango-agro-worker:1.0
+    restart: unless-stopped
+    environment:
+      # Worker em outra máquina: troque host.docker.internal pelo IP do scheduler.
+      PREFECT_API_URL: http://host.docker.internal:4200/api
+      AUDITORIA_DB_URL: postgresql://calango:${AUDITORIA_DB_PASSWORD:?defina no .env}@host.docker.internal:5433/calango_agro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
